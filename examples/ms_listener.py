@@ -18,6 +18,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import logging
 from argparse import ArgumentParser
 from socket import error as SocketError, timeout as SocketTimeout
@@ -118,13 +119,16 @@ def main():
 
     except SocketTimeout:
         print("[*] Response timeout reached")
+        return 1
     except SocketError:
         print("[*] Connection error")
+        return 1
     except KeyboardInterrupt:
         print("[*] Cancelled by the user")
+        return 130
     finally:
         conn.close()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_cli(main))

@@ -122,7 +122,7 @@ class PySAPGenPSESecLoginScriptTest(unittest.TestCase):
     def test_missing_credential_file_returns_cleanly(self):
         result = self.run_script("-c", "seclogin", "-l", "-f", data_filename("does-not-exist"))
 
-        self.assertEqual(0, result.returncode)
+        self.assertEqual(1, result.returncode)
         self.assertIn("Error reading credentials file", result.stdout)
         self.assertNotIn("Traceback", result.stdout)
 
@@ -206,6 +206,6 @@ class PySAPGenPSEPSEScriptTest(unittest.TestCase):
             "-x", self.DECRYPT_PIN,
         )
 
-        self.assertEqual(0, result.returncode)
+        self.assertEqual(1, result.returncode)
         self.assertIn("Error reading PSE file", result.stdout)
         self.assertNotIn("Traceback", result.stdout)

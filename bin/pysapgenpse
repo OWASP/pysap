@@ -24,6 +24,7 @@ from os.path import join
 from argparse import ArgumentParser
 # Custom imports
 import pysap
+from pysap.utils.cli import run_cli
 from pysap.SAPPSE import SAPPSEFile
 from pysap.SAPCredv2 import SAPCredv2, cipher_algorithms
 
@@ -88,7 +89,7 @@ class PySAPGenPSE(object):
         parser.add_argument("--version", action="version", version="%(prog)s {}".format(pysap.__version__))
 
         # Commands
-        parser.add_argument("-c", dest="command", help="Command", choices=PySAPGenPSE.commands)
+        parser.add_argument("-c", dest="command", required=True, help="Command", choices=PySAPGenPSE.commands)
         parser.add_argument("-f", dest="filename", help="Input filename", metavar="FILE")
         parser.add_argument("-o", dest="output", help="Output filename", metavar="FILE")
 
@@ -107,7 +108,11 @@ class PySAPGenPSE(object):
         misc.add_argument("-v", "--verbose", dest="verbose", action="store_true", help="Verbose output")
         misc.add_argument("-n", dest="number", type=int, help="Number of credential/certificate to decrypt")
 
-        (options, args) = parser.parse_known_args()
+        options = parser.parse_args()
+        args = []
+
+        if options.number is not None and options.number < 0:
+            parser.error("credential/certificate number must be nonnegative")
 
         return options, args
 
@@ -133,10 +138,11 @@ class PySAPGenPSE(object):
 
         # Dispatch the command
         if options.command in self.commands:
-            getattr(self, options.command)(options, args)
+            return getattr(self, options.command)(options, args)
         else:
             self.logger.error("pysapgenpse: Invalid command '%s'", options.command)
             self.logger.error("pysapgenpse: Valid commands are: %s", ",".join(self.commands))
+            return 2
 
     def open_file(self, filename, cls, type):
         """Opens a file to work with it and tries to parse it.
@@ -171,29 +177,29 @@ class PySAPGenPSE(object):
         # If no filename was specified
         if not options.filename:
             self.logger.error("pysapgenpse: No PSE file specified")
-            return
+            return 1
 
         # Parse the PSE file
         try:
             pse = self.open_file(options.filename, SAPPSEFile, "PSE")
         except Exception:
             self.logger.error("pysapgenpse: Unable to read certificates in PSE file {}\n".format(options.filename))
-            return
+            return 1
 
         if pse is None:
-            return
+            return 1
         if not pse.enc_cont:
             self.logger.error("pysapgenpse: No PSE content found in file {}".format(options.filename))
-            return
+            return 1
 
         if pse.is_encrypted() and not options.pin:
             self.logger.error("pysapgenpse: No PIN provided")
-            return
+            return 1
 
         certificates = pse.get_certificates(options.pin)
         if not certificates:
             self.logger.error("pysapgenpse: No certificates found in PSE file {}".format(options.filename))
-            return
+            return 1
 
         if pse.is_encrypted():
             self.logger.info("Decrypted PSE, {} certificate(s) found".format(len(certificates)))
@@ -203,9 +209,10 @@ class PySAPGenPSE(object):
         certificate_number = options.number or 0
         if certificate_number >= len(certificates):
             self.logger.error("pysapgenpse: Certificate number {} not found".format(certificate_number))
-            return
+            return 1
 
         self.write_output(options.output, certificates[certificate_number])
+        return 0
 
     def seclogin(self, options, args):
         """Implements operations on SSO-credentials related files.
@@ -217,7 +224,7 @@ class PySAPGenPSE(object):
                 options.filename = join(environ["SECUDIR"], "cred_v2")
             else:
                 self.logger.error("pysapgenpse: No credential file specified")
-                return
+                return 1
 
         # If no username was specified and USER or USERNAME env variable is set, use as default
         if not options.username:
@@ -226,22 +233,31 @@ class PySAPGenPSE(object):
             elif "USERNAME" in environ:
                 options.username = environ["USERNAME"]
 
+        if options.decrypt and not options.username:
+            self.logger.error("pysapgenpse: No username provided for credential decryption")
+            return 1
+
         # Parse the credential file
         try:
             cred_v2 = self.open_file(options.filename, SAPCredv2, "credentials")
         except Exception:
             self.logger.error("pysapgenpse: Unable to read credentials in file {}\n".format(options.filename))
-            return
+            return 1
 
         # Validate that there are credentials there
         if cred_v2 is None:
-            return
+            return 1
         if not cred_v2.creds:
             self.logger.error("pysapgenpse: No credentials found in file {}\n".format(options.filename))
-            return
+            return 1
+
+        if options.number is not None and options.number >= len(cred_v2.creds):
+            self.logger.error("pysapgenpse: Credential number %s not found", options.number)
+            return 1
 
         # List each credential and decrypt it if required
         i = 0
+        status = 0
         for cred in cred_v2.creds:
             cred = cred.cred
             cn = to_ascii(cred.common_name)
@@ -258,14 +274,18 @@ class PySAPGenPSE(object):
             # Try to decrypt if specified
             if options.decrypt and options.username and (options.number is None or options.number == i):
                 try:
-                    self.decrypt_cred(cred, options.username, options.output, options.decrypt_provider)
+                    result = self.decrypt_cred(cred, options.username, options.output, options.decrypt_provider)
+                    if result:
+                        status = result
                 except Exception as e:
+                    status = 1
                     self.logger.error("pysapgenpse: Error trying to decrypt with username '{}'".format(options.username))
                     self.logger.error(e)
 
             i += 1
 
         self.logger.info("\n\n {} readable SSO-Credentials available\n".format(i))
+        return status
 
     def decrypt_cred(self, cred, username, output_filename=None, decrypt_provider=True):
         """Decrypts a given credential and writes the output to a file.
@@ -282,6 +302,7 @@ class PySAPGenPSE(object):
         :param decrypt_provider: if further decryption should be done
         :type decrypt_provider: bool
         """
+        status = 0
         plain = cred.decrypt(username)
 
         # If option1 specifies a credential provider, try to further decrypt the PIN using it
@@ -289,6 +310,7 @@ class PySAPGenPSE(object):
             try:
                 pin = plain.decrypt_provider(cred)
             except Exception as e:
+                status = 1
                 self.logger.error("pysapgenpse: Unable to decrypt using the provider {} ({}), writing plain blob".format(
                     plain.option1.val, str(e)))
                 pin = plain.pin.val
@@ -303,6 +325,7 @@ class PySAPGenPSE(object):
         if plain.option3:
             self.logger.debug("\t\t\t\t{}".format(to_ascii(plain.option3.val)))
         self.write_output(output_filename, pin)
+        return status
 
     def write_output(self, output_filename, output):
         """Writes some output to a file.
@@ -323,4 +346,4 @@ class PySAPGenPSE(object):
 
 if __name__ == "__main__":
     pysapgenpse = PySAPGenPSE()
-    pysapgenpse.main()
+    raise SystemExit(run_cli(pysapgenpse.main))

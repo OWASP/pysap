@@ -93,7 +93,7 @@ class PySAPHDBUserStoreScriptTest(unittest.TestCase):
                                              "-d", data_filename("ssfs_hdb_dat"),
                                              "HDB/KEYNAME/MISSING")
 
-        self.assertEqual(returncode, 0)
+        self.assertEqual(returncode, 1)
         self.assertIn("Record with key HDB/KEYNAME/MISSING not found", output)
 
     def test_get_without_record_key_returns_cleanly(self):
@@ -102,8 +102,8 @@ class PySAPHDBUserStoreScriptTest(unittest.TestCase):
         returncode, output = self.run_script("-c", "get",
                                              "-d", data_filename("ssfs_hdb_dat"))
 
-        self.assertEqual(returncode, 0)
-        self.assertIn("No record key specified", output)
+        self.assertEqual(returncode, 2)
+        self.assertIn("get requires at least one record key", output)
         self.assertNotIn("Traceback", output)
 
     def test_missing_file_path_returns_cleanly(self):
@@ -112,6 +112,6 @@ class PySAPHDBUserStoreScriptTest(unittest.TestCase):
         returncode, output = self.run_script("-c", "list",
                                              "-d", data_filename("ssfs_missing_dat"))
 
-        self.assertEqual(returncode, 0)
+        self.assertEqual(returncode, 1)
         self.assertIn("Unable to read data", output)
         self.assertNotIn("Traceback", output)
