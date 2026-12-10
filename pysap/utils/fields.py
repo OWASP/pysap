@@ -368,11 +368,16 @@ class PacketListStopField(PacketListField):
 
 
 class AdjustableFieldLenField(Field):
-    __slots__ = ["length_of", "count_of", "adjust"]
+    __slots__ = ["length_of", "count_of", "adjust", "allow_little_endian", "short_limit",
+                 "write_little_endian"]
 
-    def __init__(self, name, default, length_of=None):
+    def __init__(self, name, default, length_of=None, allow_little_endian=False,
+                 short_limit=240, write_little_endian=False):
         Field.__init__(self, name, default, ">H")
         self.length_of = length_of
+        self.allow_little_endian = allow_little_endian
+        self.short_limit = short_limit
+        self.write_little_endian = write_little_endian
 
     def i2m(self, pkt, x):
         if x is None:
@@ -382,18 +387,38 @@ class AdjustableFieldLenField(Field):
 
     def addfield(self, pkt, s, val):
         i2m = self.i2m(pkt, val)
+        if self.write_little_endian:
+            if i2m <= self.short_limit:
+                return s + struct.pack("B", i2m)
+            if i2m <= 32767:
+                return s + b"\xf6" + struct.pack("<h", i2m)
+            if i2m <= 2147483647:
+                return s + b"\xf7" + struct.pack("<i", i2m)
+            raise ValueError("adjustable field length is too large")
         fmt = "B"
         padd = b""
-        if i2m > 0xf0:
+        if i2m > self.short_limit:
             fmt = ">H"
             padd = struct.pack("B", 0xff)
         return s + padd + struct.pack(fmt, i2m)
 
     def getfield(self, pkt, s):
-        if struct.unpack("B", s[:1])[0] == 0xff:
+        if not s:
+            raise ValueError("truncated adjustable field length")
+        indicator = s[0]
+        if indicator == 0xff:
+            if len(s) < 3:
+                raise ValueError("truncated adjustable field length")
             return s[3:], self.m2i(pkt, struct.unpack(">H", s[1:3])[0])
-        else:
-            return s[1:], self.m2i(pkt, struct.unpack("B", s[:1])[0])
+        if self.allow_little_endian and indicator == 246:
+            if len(s) < 3:
+                raise ValueError("truncated adjustable field length")
+            return s[3:], self.m2i(pkt, struct.unpack("<H", s[1:3])[0])
+        if self.allow_little_endian and indicator == 247:
+            if len(s) < 5:
+                raise ValueError("truncated adjustable field length")
+            return s[5:], self.m2i(pkt, struct.unpack("<I", s[1:5])[0])
+        return s[1:], self.m2i(pkt, indicator)
 
 
 class ASN1F_CHOICE_SAFE(ASN1F_CHOICE):

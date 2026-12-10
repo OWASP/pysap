@@ -39,7 +39,7 @@ conf.verb = 0
 # Command line options parser
 def parse_options():
 
-    description = "This example script performs discovery of HANA database tenants."
+    description = "This example script looks up HANA database connection information."
 
     usage = "%(prog)s [options] -d <remote host>"
 
@@ -114,7 +114,7 @@ def main():
         for tenant in tenants:
             results[tenant] = {"Database": tenant}
 
-            logging.info("[*] Discovering tenant '{}'".format(tenant))
+            logging.info("[*] Looking up database '{}'".format(tenant))
             try:
 
                 hdb = connection_class(options.remote_host,
@@ -137,7 +137,7 @@ def main():
                 # Check if it's an error response
                 if hdb_dbconnectinfo_response.segments[0].segmentkind == 5:
                     results[tenant]["Found"] = False
-                    logging.debug("[-] Tenant '%s' exist but is not connected" % tenant)
+                    logging.debug("[-] No connection information returned for database '%s'" % tenant)
                     continue
                 else:
                     results[tenant]["Found"] = True
@@ -152,17 +152,17 @@ def main():
                         results[tenant][name] = value
                     logging.debug("[*]\t{}:\t{}".format(name, value))
 
-                # Is Connected?
+                # Is this database served by the current endpoint?
                 if hdb_get_part_kind_option(hdb_dbconnectinfo_response_part, 4):
-                    logging.debug("[+] Tenant '%s' is connected" % tenant)
+                    logging.debug("[+] Database '%s' is served by this endpoint" % tenant)
                 else:
-                    logging.debug("[-] Tenant '%s' is not connected" % tenant)
+                    logging.debug("[*] Database '%s' is served by another endpoint" % tenant)
 
                 hdb.close()
                 logging.debug("[*] Connection with HANA database server closed")
 
             except SocketError:
-                logging.error("[-] Tenant '%s' doesn't exist" % tenant)
+                logging.error("[-] Could not connect to the HANA endpoint while querying '%s'" % tenant)
             except SAPHDBConnectionError as e:
                 logging.error("[-] Connection error: %s" % e.message)
 
