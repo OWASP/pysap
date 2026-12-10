@@ -18,6 +18,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import logging
 from argparse import ArgumentParser
 from socket import error as SocketError
@@ -26,7 +27,7 @@ from scapy.config import conf
 # Custom imports
 import pysap
 from pysap.SAPRFC import SAPRFC
-from pysap.utils.console import BaseConsole
+from pysap.utils.console import BaseConsole, run_console
 from pysap.SAPRouter import SAPRoutedStreamSocket
 
 
@@ -176,15 +177,8 @@ def main():
 
     rfc_console = SAPGWMonitorConsole(options)
 
-    try:
-        if options.script:
-            rfc_console.run_script(options.script)
-        else:
-            rfc_console.cmdloop()
-    except KeyboardInterrupt:
-        print("Cancelled by the user !")
-        rfc_console.do_exit(None)
+    return run_console(rfc_console, options.script)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_cli(main))

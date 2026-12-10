@@ -18,6 +18,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import logging
 from argparse import ArgumentParser
 from socket import error as SocketError
@@ -25,7 +26,7 @@ from socket import error as SocketError
 from scapy.config import conf
 # Custom imports
 import pysap
-from pysap.utils.console import BaseConsole
+from pysap.utils.console import BaseConsole, run_console
 from pysap.SAPEnqueue import (SAPEnqueue, SAPEnqueueParam, enqueue_param_values,
                               SAPEnqueueStreamSocket, SAPEnqueueTracePattern)
 
@@ -236,15 +237,8 @@ def main():
 
     en_console = SAPEnqueueAdminConsole(options)
 
-    try:
-        if options.script:
-            en_console.run_script(options.script)
-        else:
-            en_console.cmdloop()
-    except KeyboardInterrupt:
-        print("Cancelled by the user !")
-        en_console.do_exit(None)
+    return run_console(en_console, options.script)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_cli(main))

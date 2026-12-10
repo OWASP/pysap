@@ -18,6 +18,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import ipaddress
 import logging
 from argparse import ArgumentParser
@@ -26,7 +27,7 @@ from socket import error as SocketError
 from scapy.config import conf
 # Custom imports
 import pysap
-from pysap.utils.console import BaseConsole
+from pysap.utils.console import BaseConsole, run_console
 from pysap.SAPMS import (SAPMS, SAPMSPayload, ms_client_status_values, ms_opcode_error_values,
                          ms_dump_command_values, SAPMSCounter, ms_opcode_values,
                          ms_errorno_values, SAPMSProperty, ms_property_id_values,
@@ -1119,15 +1120,8 @@ def main():
 
     ms_console = SAPMSMonitorConsole(options)
 
-    try:
-        if options.script:
-            ms_console.run_script(options.script)
-        else:
-            ms_console.cmdloop()
-    except KeyboardInterrupt:
-        print("Cancelled by the user !")
-        ms_console.do_exit(None)
+    return run_console(ms_console, options.script)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_cli(main))

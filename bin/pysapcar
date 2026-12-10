@@ -19,12 +19,12 @@
 
 # Standard imports
 import logging
-import sys
 from sys import stdin
 from os import makedirs, utime, path
 from argparse import ArgumentParser
 # Custom imports
 import pysap
+from pysap.utils.cli import run_cli
 from pysapcompress import DecompressError
 from pysap.SAPCAR import SAPCARArchive, SAPCARInvalidChecksumException, SAPCARInvalidFileException
 from pysap.SAPCARManifest import SAPCARManifestError, normalize_manifest_path
@@ -80,10 +80,11 @@ class PySAPCAR(object):
         parser.add_argument("--version", action="version", version="%(prog)s {}".format(pysap.__version__))
 
         # Commands
-        parser.add_argument("-c", dest="create", action="store_true", help="Create archive with specified files")
-        parser.add_argument("-x", dest="extract", action="store_true", help="Extract files from an archive")
-        parser.add_argument("-t", dest="list", action="store_true", help="List the contents of an archive")
-        parser.add_argument("-a", dest="append", action="store_true", help="Append files to an archive")
+        commands = parser.add_mutually_exclusive_group(required=True)
+        commands.add_argument("-c", dest="create", action="store_true", help="Create archive with specified files")
+        commands.add_argument("-x", dest="extract", action="store_true", help="Extract files from an archive")
+        commands.add_argument("-t", dest="list", action="store_true", help="List the contents of an archive")
+        commands.add_argument("-a", dest="append", action="store_true", help="Append files to an archive")
         parser.add_argument("-f", dest="filename", help="Archive filename", metavar="FILE")
         parser.add_argument("-o", dest="outdir", help="Path to directory where to extract files")
 
@@ -113,7 +114,27 @@ class PySAPCAR(object):
         manifest.add_argument("--timestamp-key", metavar="FILE",
                           help="Private key for --timestamp-certificate")
 
-        (options, args) = parser.parse_known_args()
+        parser.add_argument("files", nargs="*", help="Files to process (use -- before names starting with -)")
+        options = parser.parse_intermixed_args()
+        args = options.files
+
+        writing = options.create or options.append
+        if writing and not args and not options.sign_manifest:
+            parser.error("at least one input file is required unless signing a manifest")
+        if writing and args and args[-1] == "/n":
+            parser.error("/n requires an archive filename")
+        if writing and not options.filename:
+            parser.error("-f is required for creating or appending an archive")
+        if options.sign_manifest and not writing:
+            parser.error("--sign-manifest requires -c or -a")
+        if bool(options.sign_manifest) != bool(options.signing_key):
+            parser.error("--sign-manifest and --signing-key must be used together")
+        if bool(options.timestamp_certificate) != bool(options.timestamp_key):
+            parser.error("--timestamp-certificate and --timestamp-key must be used together")
+        if (options.timestamp_certificate or options.timestamp_key) and not options.sign_manifest:
+            parser.error("timestamp options require --sign-manifest")
+        if not options.filename and stdin.isatty():
+            parser.error("provide -f or pipe an archive on standard input")
 
         return options, args
 
@@ -168,7 +189,8 @@ class PySAPCAR(object):
             elif options.extract:
                 return self.extract(options, args)
         finally:
-            self.archive_fd.close()
+            if options.filename:
+                self.archive_fd.close()
 
     def open_archive(self):
         """Opens the archive file to work with it and returns
@@ -216,7 +238,7 @@ class PySAPCAR(object):
 
         if len(args) < 1 and not options.sign_manifest:
             self.logger.error("pysapcar: no files specified for appending")
-            return
+            return 1
 
         # Open the archive file
         sapcar = self.open_archive()
@@ -258,6 +280,7 @@ class PySAPCAR(object):
             self.logger.info("s SIGNATURE.SMF")
 
         sapcar.write()
+        return 0
 
     def list(self, options, args):
         """List files inside the archive file and print their
@@ -279,6 +302,8 @@ class PySAPCAR(object):
             fil = sapcar.files[filename]
             self.logger.info("{}  {:>10}    {} {}".format(
                 fil.permissions, fil.size, fil.timestamp, self._to_path(fil.filename)))
+
+        return 0
 
     def extract(self, options, args):
         """Extract files from the archive file.
@@ -366,8 +391,7 @@ class PySAPCAR(object):
                 except SAPCARInvalidChecksumException:
                     self.logger.error("pysapcar: Invalid checksum found for file '%s'", self._to_path(fil.filename))
                     failed = True
-                    if options.enforce_checksum:
-                        flag = STOP
+                    flag = STOP if options.enforce_checksum else SKIP
 
                 # Check the result before starting to write the file
                 if flag == SKIP:
@@ -388,6 +412,7 @@ class PySAPCAR(object):
                     failed = True
                     if options.break_on_error:
                         break
+                    continue
 
                 # Set the timestamp
                 utime(filename, (fil.timestamp_raw, fil.timestamp_raw))
@@ -445,4 +470,4 @@ class PySAPCAR(object):
 
 if __name__ == "__main__":
     pysapcar = PySAPCAR()
-    sys.exit(pysapcar.main() or 0)
+    raise SystemExit(run_cli(pysapcar.main))

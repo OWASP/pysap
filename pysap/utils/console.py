@@ -26,6 +26,26 @@ except ImportError:
     tabulate = None
 
 
+def run_console(console, script=None):
+    """Run a console and return its process status, closing owned resources.
+
+    Script mode uses the existing run_script lifecycle; interactive mode uses
+    cmdloop. Recorded errors return 1 and keyboard interruption returns 130.
+    Unexpected exceptions propagate to the CLI entry point after cleanup.
+    """
+    try:
+        if script:
+            return 0 if console.run_script(script) else 1
+        console.cmdloop()
+    except KeyboardInterrupt:
+        print("Cancelled by the user !")
+        console.do_exit(None)
+        return 130
+    finally:
+        console.close()
+    return 1 if console.error_count else 0
+
+
 # Base Console
 class BaseConsole (Cmd, object):
 
@@ -34,6 +54,7 @@ class BaseConsole (Cmd, object):
         super(BaseConsole, self).__init__()
         self.prompt = "pysap's console>"
         self._hist = []
+        self.error_count = 0
         self.options = options
         self.runtimeoptions = {}
         self._consolelog = None
@@ -131,24 +152,37 @@ class BaseConsole (Cmd, object):
                             continue
                         line = self.precmd(line)
                         stop = self.onecmd(line)
-                        self.postcmd(stop, line)
+                        stop = self.postcmd(stop, line)
                         if stop:
                             break
-            except OSError:
-                self._error("Error reading script file.")
+            except (OSError, UnicodeError) as exc:
+                self._error("Error reading script file: %s" % exc)
 
     def run_script(self, path):
         """Run a command file with the same lifecycle as interactive mode."""
-        self.preloop()
         try:
-            if hasattr(self, "connected") and not self.connected:
-                return False
-            self.do_script(path)
-            return True
-        finally:
-            if getattr(self, "connected", False):
-                self.do_disconnect(None)
-            self.postloop()
+            with open(path, "r", encoding="utf-8"):
+                pass
+        except (OSError, ValueError) as exc:
+            self._error("Error reading script file: %s" % exc)
+            self.close()
+            return False
+        try:
+            try:
+                self.preloop()
+                if hasattr(self, "connected") and not self.connected:
+                    return False
+                self.do_script(path)
+            finally:
+                try:
+                    if getattr(self, "connected", False):
+                        self.do_disconnect(None)
+                finally:
+                    self.postloop()
+            return self.error_count == 0
+        except (OSError, UnicodeError, ValueError) as exc:
+            self._error("Script execution failed: %s" % exc)
+            return False
 
     def _parse_args(self, args):
         """Parse console arguments with shell-like quoting."""
@@ -188,6 +222,7 @@ class BaseConsole (Cmd, object):
             self._print(string)
 
     def _error(self, string):
+        self.error_count += 1
         self._print("Error: " + string)  # To console if log file specified
 
     def close(self):
@@ -221,6 +256,10 @@ class BaseConsole (Cmd, object):
 
     def postcmd(self, stop, line):
         return super(BaseConsole, self).postcmd(stop, line)
+
+    def default(self, line):
+        """Report unknown commands as failures, including in command files."""
+        self._error("Unknown command: %s" % line)
 
     def emptyline(self):
         pass

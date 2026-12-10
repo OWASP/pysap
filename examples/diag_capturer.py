@@ -18,6 +18,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import logging
 import itertools
 from struct import unpack
@@ -162,7 +163,7 @@ def main():
     if not (options.interface or options.pcap):
         print("[*] Must provide a pcap file or an interface to sniff on")
         print_interfaces()
-        return
+        return 2
 
     if options.pcap:
         print("[*] Parsing pcap file (%s)" % options.pcap)
@@ -170,17 +171,17 @@ def main():
         if options.interface not in get_if_list():
             print("[*] Invalid interface '%s'" % options.interface)
             print_interfaces()
-            return
+            return 2
         print("[*] Listening on interface (%s)" % options.interface)
 
     try:
         sniff(iface=options.interface, offline=options.pcap, prn=parser.parse_packet, store=0)
     except KeyboardInterrupt:
-        pass
+        return 130
 
     print("[*] Finished parsing/sniffing")
     parser.reassemble()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_cli(main))

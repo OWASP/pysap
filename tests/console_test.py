@@ -44,7 +44,8 @@ class BaseConsoleTest(unittest.TestCase):
         console.do_script = mock.Mock()
         console.postloop = mock.Mock()
 
-        self.assertTrue(console.run_script("commands.txt"))
+        with mock.patch("builtins.open", mock.mock_open()):
+            self.assertTrue(console.run_script("commands.txt"))
 
         console.preloop.assert_called_once_with()
         console.do_script.assert_called_once_with("commands.txt")
@@ -58,7 +59,8 @@ class BaseConsoleTest(unittest.TestCase):
         console.do_script = mock.Mock()
         console.postloop = mock.Mock()
 
-        self.assertFalse(console.run_script("commands.txt"))
+        with mock.patch("builtins.open", mock.mock_open()):
+            self.assertFalse(console.run_script("commands.txt"))
 
         console.do_script.assert_not_called()
         console.do_disconnect.assert_not_called()

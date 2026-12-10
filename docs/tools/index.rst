@@ -12,6 +12,31 @@ module APIs directly when an application needs stricter error handling or a
 stable integration contract.
 
 
+Execution and exit status
+-------------------------
+
+The installed tools return ``0`` on success, ``1`` for an operational failure,
+``2`` for invalid command-line arguments, and ``130`` on keyboard interruption.
+A failed operation makes the process fail even when other inputs were
+processed successfully. Status is determined by command results, not logging.
+Warnings alone do not change the exit status. Unexpected programming exceptions
+retain their traceback and exit nonzero.
+
+These tools do not prompt for input. Specify file paths explicitly for
+unattended use, including credential files that would otherwise be discovered
+from environment variables. Output remains human-readable and may contain
+sensitive values when decryption is explicitly requested.
+
+Select an operation explicitly and provide its required arguments. Unknown
+options and invalid argument combinations are rejected. For positional inputs
+beginning with a dash, use ``--`` to separate them from command options.
+
+Set an overall deadline in the calling application. Reading from a pipe or
+processing multiple inputs can take longer than an individual operation, and
+failure may leave partial results. Consult each tool's documentation and
+``--help`` output for its supported operations and input requirements.
+
+
 ``pysapcar``
 ------------
 

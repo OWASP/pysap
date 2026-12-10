@@ -18,6 +18,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import logging
 from datetime import datetime
 from argparse import ArgumentParser
@@ -127,7 +128,7 @@ def client_mode(options):
         return 1
     except KeyboardInterrupt:
         logging.error("[*] Cancelled by the user")
-        return 1
+        return 130
 
     if times:
         logging.info("")
@@ -202,8 +203,10 @@ def server_mode(options):
 
     except SocketError:
         logging.error("[*] Connection error")
+        return 1
     except KeyboardInterrupt:
         logging.error("[*] Cancelled by the user")
+        return 130
 
     finally:
         try:
@@ -231,8 +234,8 @@ def main():
         return client_mode(options)
     # Server running mode
     elif options.server:
-        server_mode(options)
+        return server_mode(options)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_cli(main))

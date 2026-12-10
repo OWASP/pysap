@@ -11,6 +11,10 @@
 
 ### Bug fixes
 
+- CLI tools: Fixed failure exit codes and argument validation.
+- Monitor consoles and diagnostic examples: Improved failure reporting and
+  cleanup; documented unattended execution limits.
+
 - `pysap/SAPCAR.py`: Parse and extract uncompressed and mixed archive blocks,
   validate block framing and output lengths, and handle uncompressed final-block
   checksums. Preserve member names and metadata during version conversion and

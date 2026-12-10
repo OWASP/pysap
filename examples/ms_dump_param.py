@@ -19,6 +19,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import re
 import logging
 from argparse import ArgumentParser
@@ -178,4 +179,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_cli(main))

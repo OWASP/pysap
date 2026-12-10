@@ -18,6 +18,7 @@
 #
 
 # Standard imports
+from pysap.utils.cli import run_cli
 import re
 import logging
 from collections import defaultdict
@@ -420,7 +421,7 @@ def main():
 
     if not has_wx:
         print("[-] Required library not found. Please install it from https://wxpython.org/")
-        return
+        return 1
 
     if options.verbose:
         logging.basicConfig(level=logging.DEBUG)
@@ -439,4 +440,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_cli(main))
