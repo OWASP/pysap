@@ -32,6 +32,13 @@ try:
     import jwt as py_jwt
 except ImportError:
     py_jwt = None
+try:
+    import gssapi as py_gssapi
+except ImportError:
+    py_gssapi = None
+
+
+EXAMPLE_AUTH_METHODS = tuple(saphdb_auth_methods)
 
 
 # Set the verbosity to 0
@@ -56,6 +63,8 @@ def parse_options():
                         help="Remote port [%(default)d]")
     target.add_argument("--route-string", dest="route_string",
                         help="Route string for connecting through a SAP Router")
+    target.add_argument("--compression", action="store_true",
+                        help="Negotiate LZ4 packet compression")
 
     tls = parser.add_argument_group("TLS")
     tls.add_argument("--tls", dest="tls", action="store_true",
@@ -69,7 +78,7 @@ def parse_options():
 
     auth = parser.add_argument_group("Authentication")
     auth.add_argument("-m", "--method", dest="method", default="SCRAMSHA256",
-                      help="Authentication method. Supported methods: {} [%(default)s]".format(",".join(saphdb_auth_methods.keys())))
+                      help="Authentication method. Supported methods: {} [%(default)s]".format(",".join(EXAMPLE_AUTH_METHODS)))
     auth.add_argument("--username", dest="username", help="User name")
     auth.add_argument("--password", dest="password", help="Password")
     auth.add_argument("--jwt-file", dest="jwt_file", metavar="FILE",
@@ -81,7 +90,17 @@ def parse_options():
                       help="Name of the JWT claim to map username [%(default)s]")
     auth.add_argument("--saml-assertion", dest="saml_assertion", metavar="FILE",
                       help="File to read a signed SAML 2.0 bearer assertion from")
-    auth.add_argument("--session-cookie", dest="session_cookie", help="Session Cookie")
+    auth.add_argument("--session-cookie", dest="session_cookie", help="Session cookie as text")
+    auth.add_argument("--session-cookie-hex", dest="session_cookie_hex", type=bytes.fromhex,
+                      metavar="HEX", help="Session cookie bytes as hexadecimal")
+    auth.add_argument("--certificate", dest="certificate", metavar="FILE",
+                      help="PEM certificate chain for X509 authentication")
+    auth.add_argument("--private-key", dest="private_key", metavar="FILE",
+                      help="PEM private key for X509 authentication")
+    auth.add_argument("--auth-token", dest="auth_token", metavar="FILE",
+                      help="Opaque SAPLogon, SPNEGO, or X509Internal token file")
+    auth.add_argument("--ldap-allow-unverified-tls", dest="ldap_allow_unverified_tls",
+                      action="store_true", help="Allow LDAP without verified TLS")
     auth.add_argument("--pid", dest="pid", default="0", help="Process ID [%(default)s]")
     auth.add_argument("--hostname", dest="hostname", help="Hostname")
 
@@ -93,9 +112,11 @@ def parse_options():
     if not options.remote_host:
         parser.error("Remote host is required")
 
-    if options.method not in saphdb_auth_methods:
+    if options.method not in EXAMPLE_AUTH_METHODS:
         parser.error("Invalid authentication method")
-    if not options.username and options.method not in ["SAML"]:
+    if options.method == "GSS" and py_gssapi is None:
+        parser.error("GSS requires the optional gssapi package and a Kerberos ticket cache")
+    if not options.username and options.method not in ["SAML", "SAPLogon", "X509", "SPNEGO", "X509Internal"]:
         parser.error("Username needs to be provided")
 
     if options.method == "JWT":
@@ -107,11 +128,19 @@ def parse_options():
     if options.method == "SAML" and not options.saml_assertion:
         parser.error("SAML bearer assertion file need to be provided for SAML authentication")
 
-    if options.method in ["SCRAMSHA256", "SCRAMPBKDF2SHA256"] and not options.password:
-        parser.error("Password need to be provided for SCRAM-based authentication")
+    if options.method in ["SCRAMSHA256", "SCRAMPBKDF2SHA256", "LDAP"] and not options.password:
+        parser.error("Password needs to be provided for password authentication")
 
-    if options.method == "SessionCookie" and not options.session_cookie:
-        parser.error("Session cookie need to be provided for SessionCookie authentication")
+    if options.method == "X509" and not (options.certificate and options.private_key):
+        parser.error("X509 requires --certificate and --private-key")
+    if options.method in ("SAPLogon", "SPNEGO", "X509Internal") and not options.auth_token:
+        parser.error("Token authentication requires --auth-token")
+
+    if options.method == "SessionCookie":
+        if options.session_cookie and options.session_cookie_hex:
+            parser.error("Provide the session cookie as text or hexadecimal, not both")
+        if not (options.session_cookie or options.session_cookie_hex):
+            parser.error("Session cookie needs to be provided for SessionCookie authentication")
 
     return options
 
@@ -150,8 +179,32 @@ def craft_auth_method(options):
     elif options.method in ["SCRAMSHA256", "SCRAMPBKDF2SHA256"]:
         auth_method = auth_method_cls(options.username, options.password)
 
+    elif options.method == "LDAP":
+        auth_method = auth_method_cls(options.username, options.password,
+                                      allow_unverified_tls=options.ldap_allow_unverified_tls)
+
+    elif options.method == "X509":
+        with open(options.certificate, "rb") as certificate_file, open(options.private_key, "rb") as key_file:
+            auth_method = auth_method_cls(certificate_file.read(), key_file.read())
+
+    elif options.method in ("SAPLogon", "SPNEGO", "X509Internal"):
+        with open(options.auth_token, "rb") as token_file:
+            auth_method = auth_method_cls(options.username or "", token_file.read())
+
+    elif options.method == "GSS":
+        def kerberos_token(service_principal, _principal, _mapped_user):
+            if isinstance(service_principal, bytes):
+                service_principal = service_principal.decode("utf-8")
+            name = py_gssapi.Name(service_principal,
+                                  name_type=py_gssapi.NameType.kerberos_principal)
+            context = py_gssapi.SecurityContext(name=name, usage="initiate")
+            return context.step()
+
+        auth_method = auth_method_cls(options.username,
+                                      krb5ticket_callback=kerberos_token)
+
     elif options.method == "SessionCookie":
-        auth_method = auth_method_cls(options.username, options.session_cookie)
+        auth_method = auth_method_cls(options.username, options.session_cookie_hex or options.session_cookie)
 
     return auth_method
 
@@ -176,7 +229,8 @@ def main():
     kwargs = {"auth_method": auth_method,
               "route": options.route_string,
               "pid": options.pid,
-              "hostname": options.hostname}
+              "hostname": options.hostname,
+              "compression": options.compression}
     if options.tls:
         connection_class = SAPHDBTLSConnection
         kwargs.update({"tls_cert_trust": options.tls_cert_trust,
@@ -200,7 +254,9 @@ def main():
             cookie = hdb.auth_method.session_cookie
             if isinstance(cookie, bytes):
                 cookie = cookie.hex()
-            if cookie:
+                if cookie:
+                    logging.info("[*] Session cookie (hex; use with --session-cookie-hex): %s" % cookie)
+            elif cookie:
                 logging.info("[*] Session cookie assigned to this session: %s" % cookie)
 
         hdb.close()
