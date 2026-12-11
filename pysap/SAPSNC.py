@@ -16,8 +16,10 @@
 #   Code contributed by SecureAuth to the OWASP CBAS project
 #
 
+# Standard imports
 # External imports
-from scapy.fields import (ByteField, ShortField, IntField, StrFixedLenField, FieldLenField, StrLenField,
+from scapy.fields import (ByteField, ShortField, IntField, LongField, ThreeBytesField,
+                          StrFixedLenField, FieldLenField, FieldListField, StrLenField,
                           ConditionalField, ByteEnumKeysField, ShortEnumKeysField)
 # Custom imports
 from pysap.utils.fields import (PacketNoPadded)
@@ -67,6 +69,76 @@ snc_qop = {
     0x08: "DEFAULT",
     0x09: "MAX",
 }
+
+
+# SNC cipher suite IDs advertised by CommonCryptoLib 8.6.4
+snc_cipher_suite_values = {
+    0x0001: "SNC_CL_RSA_AES256_SHA256",
+    0x0002: "SNC_CL_RSA_AES128_RIPEMD160",
+    0x0003: "SNC_CL_RSA_AES128_SHA1",
+    0x0004: "SNC_CL_RSA_AES128_SHA256",
+    0x0005: "SNC_CL_RSA_DES3_RIPEMD160",
+    0x0006: "SNC_CL_RSA_DES3_SHA1",
+    0x0007: "SNC_KERBEROS_AES256_SHA256",
+    0x0008: "SNC_KERBEROS_AES128_SHA256",
+    0x0009: "SNC_ECDHE_P256_AES256_SHA256",
+    0x000a: "SNC_ECDHE_P384_AES256_SHA512",
+    0x000b: "SNC_ECDHE_P521_AES256_SHA512",
+    0x000c: "SNC_SR_RSA_AES256_SHA256",
+    0x000d: "SNC_SR_RSA_AES128_SHA256",
+}
+
+_DEFAULT_X509_GSS_CIPHER_SUITE = 0x0009
+
+
+class SNCGSSServerHelloParameters(PacketNoPadded):
+    """The fixed-size parameters in an X.509 GSS Server Hello."""
+
+    name = "SNC GSS Server Hello Parameters"
+    fields_desc = [
+        ByteField("protocol_major", 1),
+        ByteField("protocol_minor", 1),
+        ShortEnumKeysField("cipher_suite", _DEFAULT_X509_GSS_CIPHER_SUITE,
+                           snc_cipher_suite_values),
+        IntField("chunk_size", 0),
+    ]
+
+
+class SNCGSSCipherSuiteOffer(PacketNoPadded):
+    name = "SNC GSS Cipher Suite Offer"
+    fields_desc = [
+        ShortEnumKeysField("cipher_suite", _DEFAULT_X509_GSS_CIPHER_SUITE,
+                           snc_cipher_suite_values),
+    ]
+
+
+class SNCGSSClientRandom(PacketNoPadded):
+    name = "SNC GSS Client Random"
+    fields_desc = [
+        IntField("timestamp", 0),
+        StrFixedLenField("random", b"\x00" * 28, 28),
+    ]
+
+
+class SNCGSSLegacyCipherSelection(PacketNoPadded):
+    name = "SNC GSS Legacy Cipher Selection"
+    fields_desc = [
+        ByteField("cipher_length", 1),
+        ByteEnumKeysField("cipher", 0x36, {0x36: "AES-256", 0x34: "AES-128", 0x32: "3DES"}),
+        ByteField("digest_length", 1),
+        ByteEnumKeysField("digest", 0x33, {0x33: "SHA-256", 0x32: "RIPEMD-160", 0x31: "SHA-1"}),
+    ]
+
+
+class SNCGSSLegacyRecordHeader(PacketNoPadded):
+    name = "SNC GSS Legacy Record Header"
+    fields_desc = [
+        ByteField("reserved", 0),
+        ByteField("algorithms", 0),
+        ByteField("confidentiality", 1),
+        IntField("sequence", 0),
+        ByteField("remainder", 0),
+    ]
 
 
 class SAPSNCFrame(PacketNoPadded):
@@ -142,3 +214,76 @@ def wrap_snc(s, offset, data):
         s = s[:offset] + bytes(snc_frame)[:snc_frame_length]
 
     return s
+
+
+# CCL GSS wire fields.
+_OID = bytes.fromhex("06062b2403012501")  # 1.3.36.3.1.37.1
+
+
+class SNCGSSLong2TLV(PacketNoPadded):
+    name = "SNC GSS Two-byte-length TLV"
+    fields_desc = [
+        ByteField("tag", 0),
+        ByteField("length_form", 0x82),
+        FieldLenField("value_length", None, length_of="value", fmt="!H"),
+        StrLenField("value", b"", length_from=lambda pkt: pkt.value_length),
+    ]
+
+
+class SNCGSSLong4TLV(PacketNoPadded):
+    name = "SNC GSS Four-byte-length TLV"
+    fields_desc = [
+        ByteField("tag", 0),
+        ByteField("length_form", 0x84),
+        FieldLenField("value_length", None, length_of="value", fmt="!I"),
+        StrLenField("value", b"", length_from=lambda pkt: pkt.value_length),
+    ]
+
+
+class SNCGSSExportedName(PacketNoPadded):
+    name = "SNC GSS Exported Name"
+    fields_desc = [
+        ShortField("token_id", 0x0401),
+        FieldLenField("oid_length", None, length_of="oid", fmt="!H"),
+        StrLenField("oid", _OID, length_from=lambda pkt: pkt.oid_length),
+        FieldLenField("name_length", None, length_of="name_bytes", fmt="!I"),
+        StrLenField("name_bytes", b"", length_from=lambda pkt: pkt.name_length),
+    ]
+
+
+class SNCGSSNameExtensionHeader(PacketNoPadded):
+    name = "SNC GSS Name Extension Header"
+    fields_desc = [
+        IntField("flags", 1),
+        FieldLenField("slot_length", None, length_of="exported_name", fmt="!H",
+                      adjust=lambda pkt, length: length + 2),
+        ShortField("mech_id", 3),
+        StrLenField("exported_name", b"", length_from=lambda pkt: pkt.slot_length - 2),
+    ]
+
+
+class SNCGSSRecordMACHeader(PacketNoPadded):
+    name = "SNC GSS Record MAC Header"
+    fields_desc = [
+        LongField("sequence", 0),
+        IntField("length", 0),
+        IntField("index", 0),
+        ShortField("flags", 0x0101),
+    ]
+
+
+class SNCGSSRecordHeader(PacketNoPadded):
+    name = "SNC GSS Record Header"
+    fields_desc = [
+        LongField("sequence", 0),
+        StrFixedLenField("flags", b"\x01\x01", 2),
+    ]
+
+
+class SNCGSSSignatureList(PacketNoPadded):
+    name = "SNC GSS Signature List"
+    fields_desc = [
+        ThreeBytesField("length", 0),
+        FieldListField("algorithms", [], IntField("algorithm", 0),
+                       length_from=lambda pkt: pkt.length),
+    ]
