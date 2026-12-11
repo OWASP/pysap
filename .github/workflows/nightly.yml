@@ -68,9 +68,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: ${{ matrix.python-version == '3.15' }}
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.2"
+          version: "0.13.14"
           enable-cache: true
           cache-suffix: ${{ github.workflow }}-${{ matrix.os }}-${{ matrix.python-version }}
           cache-dependency-glob: |
@@ -91,9 +91,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.2"
+          version: "0.13.14"
           enable-cache: true
           cache-dependency-glob: |
             requirements.txt
