@@ -8,6 +8,11 @@
   manifest parsing, content-integrity validation, trusted signature
   verification, manifest signing and crafting, embedded SAP trust anchors,
   and safe archive extraction path handling ([@martingalloar](https://github.com/martingalloar)).
+- `pysap/SAPSNC.py`: Added CCL GSS packet layouts and the 13 advertised cipher
+  suites ([@martingalloar](https://github.com/martingalloar), [#112](https://github.com/OWASP/pysap/pull/112)).
+- `pysap/SAPHDB.py` and `examples/hdb_auth.py`: Added typed HDB values, LZ4
+  packet compression, and LDAP, X.509, GSS, and token authentication
+  ([@martingalloar](https://github.com/martingalloar), [#113](https://github.com/OWASP/pysap/pull/113)).
 
 ### Bug fixes
 
